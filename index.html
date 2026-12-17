@@ -727,10 +727,9 @@ function launchApp(){
   if(typeof state.celebratedLevel !== 'number'){ const sc = currentScore(); state.celebratedLevel = levelInfo(sc).level; state.celebratedBoxes = BOX_MILESTONES.filter(m=>m<=sc).pop()||0; saveState(); }
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) checkNewDay(); });
   showTimesNotice();
-  showTip('today');
   startSyncLoop();
   Promise.all([loadPrayerTimesFor(viewDate), loadPrayerTimesFor(tomorrowOf(viewDate))]).then(()=>{
-    renderToday(); renderSettings();
+    renderToday(); renderSettings(); showTip('today');
   });
   setInterval(()=>{ checkNewDay(); if(document.getElementById('tab-today').style.display!=='none' && openAddForm===null) renderToday(); }, 60000);
   setInterval(updateCountdownDisplay, 1000);
@@ -1063,12 +1062,15 @@ function showTip(tab){
   if(!tip) return;
   if(!state.seenTips) state.seenTips = {};
   if(state.seenTips[tab]) return;
+  // On a brand-new day the "example day" offer is already on screen; show the Today tips only after they answer it.
+  if(tab==='today' && exampleOfferOpen) return;
   const card = document.createElement('div'); card.id='tip-card'; card.className='tip-card'; card.setAttribute('role','status');
   card.innerHTML = `<div class="tip-title">${tip.title}</div><ul>${tip.lines.map(l=>`<li>${escapeHtml(l)}</li>`).join('')}</ul><button type="button" class="btn btn-sm" id="tip-ok">Got it</button>`;
   card.querySelector('#tip-ok').onclick = ()=>{ state.seenTips[tab] = true; saveState(); card.remove(); };
   document.body.appendChild(card);
 }
 var currentTab = 'today';
+var exampleOfferOpen = false;
 function switchTab(tab, dir){
   const prevTab = currentTab; currentTab = tab;
   ['today','todo','progress','settings'].forEach(t=>{ document.getElementById('tab-'+t).style.display = (t===tab)?'block':'none'; });
@@ -1186,13 +1188,15 @@ function renderToday(){
     const cb = document.createElement('button'); cb.className='btn btn-ghost btn-sm'; cb.textContent='Clear examples';
     cb.onclick = ()=>{ day.tasks = day.tasks.filter(tk=>!tk.sample); saveState(); renderToday(); };
     sb.appendChild(cb); container.appendChild(sb);
-  } else if(day.tasks.length===0 && !state.exampleDismissed){
+  }
+  exampleOfferOpen = !sampleCount && day.tasks.length===0 && !state.exampleDismissed;
+  if(exampleOfferOpen){
     const eb = document.createElement('div'); eb.className='sample-banner';
     eb.innerHTML = `<span>New here? See how a day planned around salah can look.</span>`;
     const b1 = document.createElement('button'); b1.className='btn btn-sm'; b1.textContent='Show me an example day';
-    b1.onclick = ()=>{ addExampleDay(day); saveState(); renderToday(); };
+    b1.onclick = ()=>{ addExampleDay(day); state.exampleDismissed = true; saveState(); renderToday(); showTip('today'); };
     const b2 = document.createElement('button'); b2.className='btn btn-ghost btn-sm'; b2.textContent='No thanks';
-    b2.onclick = ()=>{ state.exampleDismissed = true; saveState(); renderToday(); };
+    b2.onclick = ()=>{ state.exampleDismissed = true; saveState(); renderToday(); showTip('today'); };
     const br = document.createElement('div'); br.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;'; br.appendChild(b1); br.appendChild(b2);
     eb.appendChild(br); container.appendChild(eb);
   }
@@ -3247,7 +3251,7 @@ if(/access_token=|error_description=/.test(location.hash||'')){
 
 // =================== Back button (Android back, browser back) ===================
 // Back closes whatever is open, then returns to Today, and only then leaves the app (after a second press).
-var APP_VERSION = '0.11.0';
+var APP_VERSION = '0.11.1';
 function isNativeApp(){ try{ return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }catch(e){ return false; } }
 function handleBack(){
   const overlays = Array.from(document.querySelectorAll('.brain-overlay.active'));
