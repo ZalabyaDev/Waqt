@@ -456,6 +456,7 @@ const METHODS = [
   {v:22, label:'Portugal'},
   {v:23, label:'Jordan'}
 ];
+const MOONSIGHTING_MARGINS = {dhuhr:5, maghrib:3};   // minutes that method adds after exact noon and sunset
 // Best-guess starting method from the device's time zone. Users can change it in Settings.
 function guessMethod(){
   let tz = '';
@@ -470,14 +471,27 @@ function guessMethod(){
   };
   if(exact[tz]) return exact[tz];
   if(/^(America|US|Canada)\//.test(tz)) return 2;
+  if(/^(Europe\/(London|Belfast|Jersey|Guernsey|Isle_of_Man)|GB|GB-Eire)$/.test(tz)) return 15;   // closest to UK mosque timetables
   return 3;
 }
 
+// Saved settings on top of the defaults. Moonsighting now adds its own Dhuhr +5 and Maghrib +3, so anyone who had
+// already adjusted those by hand gets that much taken off once, which keeps the time they see the same.
+function withDefaultSettings(saved){
+  const s = Object.assign(defaultState().settings, saved||{});
+  if(saved && !saved.sunMargins && s.calcMethod===15 && s.adjustments){
+    const extra = MOONSIGHTING_MARGINS, a = Object.assign({}, s.adjustments);
+    for(const p in extra) if(a[p]) a[p] -= extra[p];
+    s.adjustments = a;
+  }
+  s.sunMargins = true;
+  return s;
+}
 function defaultState(){
   return {
     onboarded:false,
     profile:{ role:null, purpose:null },
-    settings:{ blockMode:true, fadePast:true, remindersOn:true, showCountdown:true, calcMethod:guessMethod(), asrSchool:0, latRule:0, hideTimesNotice:false, darkMode:false, adjustments:{fajr:0,dhuhr:0,asr:0,maghrib:0,isha:0} },
+    settings:{ blockMode:true, fadePast:true, remindersOn:true, showCountdown:true, calcMethod:guessMethod(), asrSchool:0, latRule:0, hideTimesNotice:false, darkMode:false, sunMargins:true, adjustments:{fajr:0,dhuhr:0,asr:0,maghrib:0,isha:0} },
     location:{ lat:51.5074, lng:-0.1278, label:'London (default)', isDefault:true },
     days:{},
     recurringTasks:[],
@@ -518,7 +532,7 @@ function loadState(){
   try{ const raw = localStorage.getItem(STORAGE_KEY); if(!raw) return defaultState();
     const parsed = JSON.parse(raw);
     const merged = Object.assign(defaultState(), parsed);
-    merged.settings = Object.assign(defaultState().settings, parsed.settings||{});
+    merged.settings = withDefaultSettings(parsed.settings);
     if(!merged.recurringTasks) merged.recurringTasks = [];
     if(!merged.todoList) merged.todoList = [];
     if(typeof merged.scratchpad !== 'string') merged.scratchpad = '';
@@ -741,7 +755,7 @@ let sourceUsed = {};   // dateKey -> 'calc'
 // Standard solar-position maths (NOAA / Meeus style). Each method is just its twilight angles.
 const CALC_PARAMS = {
   3:{fajr:18, isha:17},                 // Muslim World League
-  15:{fajr:18, isha:18, moonsighting:true}, // Moonsighting Committee
+  15:{fajr:18, isha:18, moonsighting:true, adj:MOONSIGHTING_MARGINS}, // Moonsighting Committee
   2:{fajr:15, isha:15},                 // ISNA
   5:{fajr:19.5, isha:17.5},             // Egyptian
   1:{fajr:18, isha:18},                 // Karachi
@@ -817,7 +831,11 @@ function calcPrayerTimes(y, m, d, lat, lng, method, school, latRule){
       if(dyy<275) return c+(b-c)/46*(dyy-229);
       return b+(a-b)/91*(dyy-275);
     };
-    if(A>=55){ fajr = sunrise - night/7; isha = sunset + night/7; }
+    if(A>=55){   // the later Fajr and earlier Isha of 18° and a seventh of the night
+      const seventhFajr = sunrise - night/7, seventhIsha = sunset + night/7;
+      if(isNaN(fajr) || seventhFajr > fajr) fajr = seventhFajr;
+      if(isNaN(isha) || seventhIsha < isha) isha = seventhIsha;
+    }
     else {
       const morning = season(75+28.65/55*A, 75+19.44/55*A, 75+32.74/55*A, 75+48.10/55*A);
       const safeFajr = sunrise - Math.round(morning)/60;
@@ -2225,7 +2243,7 @@ function applyRemote(data){
   applyingRemote = true;
   try{
     SYNC_KEYS.forEach(k=>{ if(data[k]!==undefined) state[k] = data[k]; });
-    state.settings = Object.assign(defaultState().settings, data.settings||{});
+    state.settings = withDefaultSettings(data.settings);
     if(typeof data.legacyBoxes !== 'number') carryOverLegacyBoxes();   // data from before prayers stopped counting
     state._modifiedAt = data._modifiedAt || Date.now();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -2643,7 +2661,7 @@ function renderSettings(){
         const parsed = JSON.parse(ev.target.result);
         if(!parsed || typeof parsed.days !== 'object') throw new Error('bad file');
         state = Object.assign(defaultState(), parsed);
-        state.settings = Object.assign(defaultState().settings, parsed.settings||{});
+        state.settings = withDefaultSettings(parsed.settings);
         if(!state.recurringTasks) state.recurringTasks = [];
         if(!state.todoList) state.todoList = [];
         if(typeof state.scratchpad !== 'string') state.scratchpad = '';
@@ -3251,7 +3269,7 @@ if(/access_token=|error_description=/.test(location.hash||'')){
 
 // =================== Back button (Android back, browser back) ===================
 // Back closes whatever is open, then returns to Today, and only then leaves the app (after a second press).
-var APP_VERSION = '0.11.1';
+var APP_VERSION = '0.11.2';
 function isNativeApp(){ try{ return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }catch(e){ return false; } }
 function handleBack(){
   const overlays = Array.from(document.querySelectorAll('.brain-overlay.active'));
